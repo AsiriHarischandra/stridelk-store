@@ -1,0 +1,1 @@
+export const formatLKR = (amount: number) => `Rs. ${amount.toLocaleString("en-LK")}`;

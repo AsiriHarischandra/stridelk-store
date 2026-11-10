@@ -1,0 +1,42 @@
+import Link from "next/link";
+
+const NAV = [
+  ["Men", "men"], ["Women", "women"], ["Kids", "kids"],
+  ["Sports", "sports"], ["Casual", "casual"], ["Formal", "formal"],
+];
+
+export default function Header() {
+  return (
+    <header className="sticky top-0 z-40 bg-brand text-white shadow">
+      <div className="bg-accent py-1 text-center text-xs font-medium">
+        Cash on delivery · Island-wide delivery by SwiftDrop
+      </div>
+
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4">
+        <Link href="/" className="text-2xl font-extrabold tracking-tight">
+          Stride<span className="text-accent">LK</span>
+        </Link>
+
+        <form action="/products" className="hidden max-w-md flex-1 md:flex">
+          <input name="q" placeholder="Search shoes..." className="w-full rounded-l-md bg-white px-3 py-2 text-gray-900 outline-none" />
+          <button className="rounded-r-md bg-accent px-4 hover:bg-accent-dark">Search</button>
+        </form>
+
+        <nav className="ml-auto flex items-center gap-4 text-sm">
+          <Link href="/track" className="hover:text-accent">Track Order</Link>
+          <Link href="/login" className="hover:text-accent">Login</Link>
+          <Link href="/cart" className="rounded-md bg-white/10 px-3 py-2 hover:bg-white/20">Cart</Link>
+        </nav>
+      </div>
+
+      <nav className="bg-brand-dark">
+        <div className="mx-auto flex h-10 max-w-7xl items-center gap-6 overflow-x-auto px-4 text-sm">
+          <Link href="/products" className="hover:text-accent">All</Link>
+          {NAV.map(([label, slug]) => (
+            <Link key={slug} href={`/category/${slug}`} className="hover:text-accent">{label}</Link>
+          ))}
+        </div>
+      </nav>
+    </header>
+  );
+}

@@ -1,0 +1,188 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Neon pooled
+  directUrl = env("DIRECT_URL")   // Neon direct (migrations)
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum OrderStatus {
+  DELIVERY_PENDING // saved, not yet accepted by SwiftDrop
+  CONFIRMED        // SwiftDrop returned a tracking number
+  DELIVERED
+  FAILED
+}
+
+enum DeliveryStatus {
+  CREATED
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+}
+
+enum DeliveryType {
+  STANDARD
+  EXPRESS
+}
+
+enum ParcelSize {
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  cart         Cart?
+  orders       Order[]
+}
+
+model Category {
+  id       String    @id @default(cuid())
+  name     String
+  slug     String    @unique
+  imageUrl String?
+  products Product[]
+}
+
+model Product {
+  id          String           @id @default(cuid())
+  name        String
+  slug        String           @unique
+  description String
+  price       Int              // whole LKR
+  imageUrl    String
+  featured    Boolean          @default(false)
+  isActive    Boolean          @default(true)
+  categoryId  String
+  category    Category         @relation(fields: [categoryId], references: [id])
+  variants    ProductVariant[]
+  createdAt   DateTime         @default(now())
+
+  @@index([categoryId])
+}
+
+model ProductVariant {
+  id         String      @id @default(cuid())
+  productId  String
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sizeUk     String      // "7", "7.5"
+  sizeEu     String      // "41"
+  stock      Int         @default(0)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@unique([productId, sizeUk])
+}
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String?    @unique // null = guest cart (id kept in cookie)
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id        String         @id @default(cuid())
+  cartId    String
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id])
+  quantity  Int
+
+  @@unique([cartId, variantId])
+}
+
+model Order {
+  id             String          @id @default(cuid()) // used as Idempotency-Key
+  orderNumber    Int             @unique @default(autoincrement()) // externalOrderRef, starts 10001
+  userId         String?
+  user           User?           @relation(fields: [userId], references: [id])
+
+  // customer + address snapshot
+  email          String
+  customerName   String
+  phone          String
+  line1          String
+  line2          String?
+  city           String
+  district       String
+  notes          String?
+
+  deliveryType   DeliveryType
+  parcelSize     ParcelSize
+  weightKg       Float
+  subtotal       Int
+  deliveryFee    Int
+  total          Int
+
+  status         OrderStatus     @default(DELIVERY_PENDING)
+  deliveryStatus DeliveryStatus?
+  trackingNumber String?         @unique
+  trackingUrl    String?
+  parcelId       String?
+  syncAttempts   Int             @default(0)
+  lastSyncError  String?
+
+  items          OrderItem[]
+  events         DeliveryEvent[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([email])
+}
+
+model OrderItem {
+  id          String         @id @default(cuid())
+  orderId     String
+  order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id])
+  productName String         // snapshot
+  sizeUk      String
+  unitPrice   Int
+  quantity    Int
+}
+
+model DeliveryEvent {
+  id            String         @id @default(cuid())
+  orderId       String
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status        DeliveryStatus
+  note          String?
+  failureReason String?
+  occurredAt    DateTime
+  createdAt     DateTime       @default(now())
+
+  @@index([orderId])
+}
+
+model WebhookEvent {
+  id             String   @id @default(cuid())
+  eventId        String?  @unique // null when rejected before parsing
+  type           String?
+  deliveryId     String?
+  signatureValid Boolean
+  result         String   // PROCESSED | REJECTED | ORDER_NOT_FOUND | ERROR
+  error          String?
+  payload        Json?
+  receivedAt     DateTime @default(now())
+}
