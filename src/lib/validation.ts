@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isDistrict } from "./districts";
+
 
 /** Sri Lankan mobile: 0771234567 or +94771234567 (spaces and dashes allowed) */
 export const phoneLK = z
@@ -38,3 +40,21 @@ export function safeNext(value: unknown) {
   const s = typeof value === "string" ? value : "";
   return s.startsWith("/") && !s.startsWith("//") ? s : "/";
 }
+
+/** Same as phoneLK, but stored as +94XXXXXXXXX (the format SwiftDrop expects) */
+export const phoneLKIntl = phoneLK.transform((p) => (p.startsWith("0") ? `+94${p.slice(1)}` : p));
+
+const optionalText = (max: number) =>
+  z.string().trim().max(max).optional().transform((v) => (v ? v : undefined));
+
+export const checkoutSchema = z.object({
+  customerName: z.string().trim().min(2, { message: "Enter your full name" }).max(80),
+  email,
+  phone: phoneLKIntl,
+  line1: z.string().trim().min(3, { message: "Enter your street address" }).max(120),
+  line2: optionalText(120),
+  city: z.string().trim().min(2, { message: "Enter your city or town" }).max(60),
+  district: z.string().refine(isDistrict, { message: "Select your district" }),
+  notes: optionalText(300),
+  deliveryType: z.enum(["STANDARD", "EXPRESS"]),
+});
