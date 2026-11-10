@@ -1,11 +1,15 @@
 import Link from "next/link";
+import { getSession } from "@/lib/session";
+import { logout } from "@/app/actions/auth";
 
 const NAV = [
   ["Men", "men"], ["Women", "women"], ["Kids", "kids"],
   ["Sports", "sports"], ["Casual", "casual"], ["Formal", "formal"],
 ];
 
-export default function Header() {
+export default async function Header() {
+  const session = await getSession();
+
   return (
     <header className="sticky top-0 z-40 bg-brand text-white shadow">
       <div className="bg-accent py-1 text-center text-xs font-medium">
@@ -24,7 +28,22 @@ export default function Header() {
 
         <nav className="ml-auto flex items-center gap-4 text-sm">
           <Link href="/track" className="hover:text-accent">Track Order</Link>
-          <Link href="/login" className="hover:text-accent">Login</Link>
+
+          {session ? (
+            <>
+              <Link href="/account/orders" className="hover:text-accent">My Orders</Link>
+              {session.role === "ADMIN" && (
+                <Link href="/admin" className="rounded bg-accent/20 px-2 py-1 text-accent hover:bg-accent/30">Admin</Link>
+              )}
+              <span className="hidden text-gray-300 lg:inline">Hi, {session.name.split(" ")[0]}</span>
+              <form action={logout}>
+                <button className="hover:text-accent">Logout</button>
+              </form>
+            </>
+          ) : (
+            <Link href="/login" className="hover:text-accent">Login</Link>
+          )}
+
           <Link href="/cart" className="rounded-md bg-white/10 px-3 py-2 hover:bg-white/20">Cart</Link>
         </nav>
       </div>
