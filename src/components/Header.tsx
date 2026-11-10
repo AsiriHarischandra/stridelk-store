@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getSession } from "@/lib/session";
 import { logout } from "@/app/actions/auth";
+import { cartCount } from "@/lib/cart";
 
 const NAV = [
   ["Men", "men"], ["Women", "women"], ["Kids", "kids"],
@@ -8,7 +9,7 @@ const NAV = [
 ];
 
 export default async function Header() {
-  const session = await getSession();
+ const [session, count] = await Promise.all([getSession(), cartCount()]);
 
   return (
     <header className="sticky top-0 z-40 bg-brand text-white shadow">
@@ -17,8 +18,9 @@ export default async function Header() {
       </div>
 
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4">
-        <Link href="/" className="text-2xl font-extrabold tracking-tight">
-          Stride<span className="text-accent">LK</span>
+        <Link href="/cart" className="rounded-md bg-white/10 px-3 py-2 hover:bg-white/20">
+           Cart
+          {count > 0 && <span className="ml-1 rounded-full bg-accent px-1.5 text-xs">{count}</span>}
         </Link>
 
         <form action="/products" className="hidden max-w-md flex-1 md:flex">

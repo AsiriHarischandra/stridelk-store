@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { createSession, deleteSession } from "@/lib/session";
 import { fieldErrors, loginSchema, registerSchema, safeNext } from "@/lib/validation";
+import { mergeGuestCart } from "@/lib/cart";
 
 export type AuthState =
   | { errors?: Record<string, string>; values?: Record<string, string> }
@@ -27,7 +28,7 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
   });
 
   await createSession({ userId: user.id, email: user.email, name: user.name, role: user.role });
-  // Module 4 adds: await mergeGuestCart(user.id);
+  await mergeGuestCart(user.id);
   redirect(safeNext(formData.get("next")));
 }
 
@@ -46,7 +47,7 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   }
 
   await createSession({ userId: user.id, email: user.email, name: user.name, role: user.role });
-  // Module 4 adds: await mergeGuestCart(user.id);
+  await mergeGuestCart(user.id);
   redirect(safeNext(formData.get("next")));
 }
 
