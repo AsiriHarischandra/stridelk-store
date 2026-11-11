@@ -5,9 +5,12 @@ import { canViewOrder } from "@/lib/order-access";
 import { getSession } from "@/lib/session";
 import { formatLKR } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
-import { toStatusDTO } from "@/lib/tracking";
-import { resendToSwiftDrop } from "@/app/actions/admin";
+import { isFinal ,toStatusDTO } from "@/lib/tracking";
+import { advanceMockStatus,failMockDelivery, resendToSwiftDrop } from "@/app/actions/admin";
 import LiveOrderStatus from "@/components/LiveOrderStatus";
+
+import { nextMockStatus } from "@/lib/swiftdrop/simulator";
+
 
 export default async function OrderPage({ params }: { params: Promise<{ orderNumber: string }> }) {
   const num = Number((await params).orderNumber);
@@ -17,6 +20,9 @@ export default async function OrderPage({ params }: { params: Promise<{ orderNum
   if (!order || !(await canViewOrder(order))) notFound();
 
   const isAdmin = (await getSession())?.role === "ADMIN";
+  const isMock = (process.env.SWIFTDROP_MODE ?? "mock") === "mock";
+  const next = nextMockStatus(order.deliveryStatus);
+
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -35,9 +41,31 @@ export default async function OrderPage({ params }: { params: Promise<{ orderNum
         </div>
       )}
 
+      {isAdmin && isMock && order.trackingNumber && !isFinal(order) && (
+  <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+    <p><b>Admin · Mock courier simulator.</b> Sends a real signed webhook to <code>/api/webhooks/swiftdrop</code>.</p>
+    <div className="mt-2 flex flex-wrap gap-2">
+      {next && (
+        <form action={advanceMockStatus}>
+          <input type="hidden" name="orderId" value={order.id} />
+          <button className="rounded bg-brand px-3 py-1.5 text-white hover:bg-brand-dark">
+            Advance to {next.replaceAll("_", " ")} ▶
+          </button>
+        </form>
+      )}
+      <form action={failMockDelivery}>
+        <input type="hidden" name="orderId" value={order.id} />
+        <button className="rounded border border-red-300 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50">
+          Mark delivery FAILED
+        </button>
+      </form>
+    </div>
+  </div>
+)}
+
       <div className="mt-6 grid gap-6 md:grid-cols-3">
         <div className="md:col-span-2">
-          <LiveOrderStatus initial={toStatusDTO(order)} />
+        <LiveOrderStatus key={order.updatedAt.toISOString()} initial={toStatusDTO(order)} />        
         </div>
 
         <aside className="h-fit rounded-lg bg-white p-5 text-sm shadow-sm">

@@ -60,8 +60,8 @@ export function buildTimeline(d: OrderStatusDTO): TimelineStep[] {
   const steps = [...MAIN_STEPS, failed ? "FAILED" : "DELIVERED"];
 
   const latest = new Map<string, OrderStatusDTO["events"][number]>();
-  for (const e of d.events) latest.set(e.status, e); // sorted ascending, so the last one wins
-
+  // keep the first event per status
+  for (const e of d.events) if (!latest.has(e.status)) latest.set(e.status, e); 
   let reached = -1;
   steps.forEach((s, i) => {
     if (latest.has(s) || s === d.deliveryStatus) reached = Math.max(reached, i);

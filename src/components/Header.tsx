@@ -18,9 +18,8 @@ export default async function Header() {
       </div>
 
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4">
-        <Link href="/cart" className="rounded-md bg-white/10 px-3 py-2 hover:bg-white/20">
-           Cart
-          {count > 0 && <span className="ml-1 rounded-full bg-accent px-1.5 text-xs">{count}</span>}
+        <Link href="/" className="text-2xl font-extrabold tracking-tight">
+          Stride<span className="text-accent">LK</span>
         </Link>
 
         <form action="/products" className="hidden max-w-md flex-1 md:flex">
@@ -45,9 +44,11 @@ export default async function Header() {
           ) : (
             <Link href="/login" className="hover:text-accent">Login</Link>
           )}
-
-          <Link href="/cart" className="rounded-md bg-white/10 px-3 py-2 hover:bg-white/20">Cart</Link>
-        </nav>
+          <Link href="/cart" className="rounded-md bg-white/10 px-3 py-2 hover:bg-white/20">
+               Cart
+              {count > 0 && <span className="ml-1 rounded-full bg-accent px-1.5 text-xs">{count}</span>}
+          </Link>
+      </nav>
       </div>
 
       <nav className="bg-brand-dark">
