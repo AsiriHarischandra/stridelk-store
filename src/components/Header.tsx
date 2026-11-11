@@ -17,7 +17,7 @@ export default async function Header() {
         Cash on delivery · Island-wide delivery by SwiftDrop
       </div>
 
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4">
+      <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
         <Link href="/" className="text-2xl font-extrabold tracking-tight">
           Stride<span className="text-accent">LK</span>
         </Link>
@@ -27,7 +27,7 @@ export default async function Header() {
           <button className="rounded-r-md bg-accent px-4 hover:bg-accent-dark">Search</button>
         </form>
 
-        <nav className="ml-auto flex items-center gap-4 text-sm">
+        <nav className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 whitespace-nowrap text-sm">
           <Link href="/track" className="hover:text-accent">Track Order</Link>
 
           {session ? (
