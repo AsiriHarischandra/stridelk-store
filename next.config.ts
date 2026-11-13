@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  output: "standalone", // smallest Docker image; Vercel ignores this
 };
 
 export default nextConfig;
