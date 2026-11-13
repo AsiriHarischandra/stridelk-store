@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { getSession } from "./session";
+import { secureCookies } from "./cookie-options";
 
 export const CART_COOKIE = "sl_cart";
 const CART_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -48,7 +49,7 @@ export async function getOrCreateCartId(): Promise<string> {
   const cart = await db.cart.create({ data: {} });
   (await cookies()).set(CART_COOKIE, cart.id, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies,
     sameSite: "lax",
     path: "/",
     maxAge: CART_MAX_AGE,

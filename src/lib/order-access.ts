@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { getSession } from "./session";
+import { secureCookies } from "./cookie-options";
 
 const ACCESS_COOKIE = "sl_order_access";
 
@@ -12,7 +13,7 @@ export async function grantOrderAccess(orderId: string) {
   const ids = [orderId, ...(await accessIds()).filter((id) => id !== orderId)].slice(0, 10);
   (await cookies()).set(ACCESS_COOKIE, ids.join(","), {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies,
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 24 * 30,

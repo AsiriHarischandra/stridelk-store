@@ -1,12 +1,13 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE, SESSION_MAX_AGE, signSession, verifySession, type SessionPayload } from "./jwt";
+import { secureCookies } from "./cookie-options";
 
 export async function createSession(payload: SessionPayload) {
   const token = await signSession(payload);
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,                                  // JavaScript in the browser can't read it
-    secure: process.env.NODE_ENV === "production",   // HTTPS only in production
+   secure: secureCookies,  // HTTPS only in production
     sameSite: "lax",                                 // basic CSRF protection
     path: "/",
     maxAge: SESSION_MAX_AGE,
