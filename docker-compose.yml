@@ -1,0 +1,15 @@
+services:
+  demo-store:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    image: stridelk-store:latest
+    container_name: stridelk-store
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      MOCK_WEBHOOK_URL: http://localhost:3000/api/webhooks/swiftdrop
+    restart: unless-stopped

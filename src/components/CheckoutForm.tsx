@@ -98,7 +98,11 @@ export default function CheckoutForm({ items, subtotal, pickupDistrict, defaults
         </div>
 
         <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-          💵 Payment: <b>Cash on delivery</b>. Pay the courier when your parcel arrives.
+          💵 Payment: <b>Cash on delivery</b> (simulated).
+          <p className="mt-1 text-xs">
+            <b>Demo store:</b> orders are not fulfilled and no payment is collected. Please use test
+            details, not your real personal information.
+          </p>
         </div>
 
         <button disabled={placing || quoting || !quote}

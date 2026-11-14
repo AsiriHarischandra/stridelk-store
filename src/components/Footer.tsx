@@ -12,8 +12,18 @@ export default function Footer() {
         </div>
         <div>
           <p className="font-semibold text-white">About this site</p>
-          <p className="mt-2">A university demo store (UoM EAD project) using the SwiftDrop courier API. Not a real business.</p>
+          <p className="mt-2">Discover a smarter way to shop. Explore products, enjoy a seamless ordering experience, and have your purchases delivered conveniently through our integrated SwiftDrop delivery service.</p>
         </div>
+      </div>
+
+      <div className="border-t border-white/10">
+        <p className="mx-auto max-w-7xl px-4 py-4 text-xs leading-relaxed text-gray-400">
+          <span className="font-semibold text-gray-300">Demo store notice:</span>{" "}
+          StrideLK is a fictional store created for a University of Moratuwa Enterprise Application
+          Development project. Products are not for sale, orders are not fulfilled, no payment is
+          collected, and deliveries are simulated through SwiftDrop. Please do not enter real personal
+          information.
+        </p>
       </div>
     </footer>
   );
