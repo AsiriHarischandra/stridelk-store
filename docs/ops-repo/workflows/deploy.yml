@@ -1,0 +1,104 @@
+# TEMPLATE for stridelk-prod-ops/.github/workflows/deploy.yml (maintainers-only private repo).
+# Deploys a reviewed stridelk-store commit to Vercel PRODUCTION, only after the migration gate passes.
+name: Production deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_commit:
+        description: "Full 40-character stridelk-store commit SHA (must be on main)"
+        required: true
+        type: string
+      confirm:
+        description: "Type exactly: DEPLOY <first 7 characters of app_commit>"
+        required: true
+        type: string
+      check_only:
+        description: "Only run the checks (use before a manual fallback deploy)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-db
+  cancel-in-progress: false
+
+env:
+  APP_REPOSITORY: AsiriHarischandra/stridelk-store
+  PG_CLIENT_MAJOR: "REPLACE_WITH_PROD_PG_MAJOR"
+  PGDG_KEY_FINGERPRINT: "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+  MIGRATION_CHECKSUM_RULE: "REPLACE_AFTER_T7"
+  PRISMA_HIDE_UPDATE_MESSAGE: "true"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check inputs
+        env:
+          APP_COMMIT: ${{ inputs.app_commit }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if ! [[ "$APP_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::app_commit must be a full 40-character SHA"; exit 1; fi
+          if [ "$CONFIRM" != "DEPLOY ${APP_COMMIT:0:7}" ]; then echo "::error::Confirmation text does not match"; exit 1; fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Full checkout: the source is uploaded to Vercel and BUILT ON VERCEL. No app code runs on this runner.
+      - name: Fetch stridelk-store (read-only deploy key)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ env.APP_REPOSITORY }}
+          ref: ${{ inputs.app_commit }}
+          ssh-key: ${{ secrets.APP_REPO_DEPLOY_KEY }}
+          path: app
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm the commit is on main
+        working-directory: app
+        env:
+          APP_COMMIT: ${{ inputs.app_commit }}
+        run: git merge-base --is-ancestor "$APP_COMMIT" origin/main
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install pinned ops tools
+        run: npm ci
+
+      - name: Install PostgreSQL client (this job)
+        run: bash scripts/install-pg-client.sh
+
+      - name: Verify production target (read-only, direct)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_PROD_BOT_API_KEY }}
+        run: node scripts/verify-prod-target.mjs
+
+      - name: Migration gate (Prisma exit code AND SQL check)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+        run: node scripts/migration-gate.mjs
+
+      - name: Check-only result
+        if: ${{ inputs.check_only }}
+        run: echo "### Checks passed for ${{ inputs.app_commit }}. Nothing was deployed (check_only)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy to Vercel production (remote build)
+        if: ${{ !inputs.check_only }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --no-install vercel deploy --prod --yes --cwd app --token "$VERCEL_TOKEN"

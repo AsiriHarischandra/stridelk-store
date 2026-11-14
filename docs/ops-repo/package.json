@@ -1,0 +1,16 @@
+{
+  "name": "stridelk-prod-ops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production database and deployment workflows for StrideLK (maintainers only).",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "bcryptjs": "3.0.3",
+    "prisma": "6.19.3",
+    "tsx": "4.23.15",
+    "vercel": "65.16.0"
+  }
+}

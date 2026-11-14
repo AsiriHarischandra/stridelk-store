@@ -1,0 +1,62 @@
+# Applies migrations to the shared Neon PREVIEW branch (DEV project).
+# Manual only. Uses DEV-project secrets, which on GitHub Free are readable by every
+# collaborator, so nothing production-related may ever be stored in this repository.
+name: DB migrate (preview)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type exactly: MIGRATE PREVIEW"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-db
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "MIGRATE PREVIEW" ]; then
+            echo "::error::Confirmation text does not match. Nothing was changed."
+            exit 1
+          fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Both Prisma variables use the DIRECT (non-pooled) preview owner URL.
+      - name: Verify target is the approved preview branch
+        env:
+          DATABASE_URL: ${{ secrets.PREVIEW_OWNER_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PREVIEW_OWNER_DIRECT_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_DEV_API_KEY }}
+        run: npx tsx scripts/db/verify-target.ts --expect=preview --require-direct
+
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ secrets.PREVIEW_OWNER_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PREVIEW_OWNER_DIRECT_URL }}
+          PRISMA_HIDE_UPDATE_MESSAGE: "true"
+        run: |
+          npx prisma migrate deploy
+          npx prisma migrate status

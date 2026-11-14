@@ -3,17 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
- "dev": "next dev --turbopack",
-  "build": "prisma generate && next build",
-  "start": "next start",
-  "lint": "eslint",
-  "db:migrate": "prisma migrate dev",
-  "db:deploy": "prisma migrate deploy",
-  "db:seed": "prisma db seed",
-  "db:studio": "prisma studio",
-  "webhook:test": "tsx --env-file=.env scripts/send-webhook.ts"
+    "dev": "next dev --turbopack",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "db:bootstrap": "tsx scripts/db/bootstrap.ts",
+    "db:migration:create": "tsx scripts/db/migration-create.ts",
+    "db:migrate:apply:dev": "tsx scripts/db/migrate-apply-dev.ts",
+    "db:migrate:status:dev": "tsx scripts/db/migrate-apply-dev.ts --status",
+    "db:reset:dev": "tsx scripts/db/reset-dev.ts",
+    "db:verify-target": "tsx scripts/db/verify-target.ts",
+    "db:deploy:ci": "node -e \"if(process.env.GITHUB_ACTIONS!=='true'){console.error('db:deploy:ci only runs inside GitHub Actions');process.exit(1)}\" && prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "webhook:test": "tsx --env-file=.env scripts/send-webhook.ts"
   },
-  
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
@@ -36,8 +39,5 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"
-  },
-
-"prisma": { "seed": "tsx prisma/seed.ts" }
-  
+  }
 }

@@ -1,0 +1,30 @@
+{
+  "$comment": "Approved Neon targets for StrideLK database scripts. No secrets here: only project, branch and endpoint IDs. Replace every REPLACE_WITH_ value during setup (Phase 4B). Any change to this file must be reviewed in a pull request.",
+  "projects": {
+    "REPLACE_WITH_DEV_PROJECT_ID": {
+      "classification": "non-production",
+      "branches": {
+        "REPLACE_WITH_DEV_BRANCH_ID": {
+          "environment": "development",
+          "endpoints": ["REPLACE_WITH_DEV_ENDPOINT_ID"],
+          "databases": { "app": "neondb", "shadow": "stridelk_shadow" }
+        },
+        "REPLACE_WITH_PREVIEW_BRANCH_ID": {
+          "environment": "preview",
+          "endpoints": ["REPLACE_WITH_PREVIEW_ENDPOINT_ID"],
+          "databases": { "app": "neondb" }
+        }
+      }
+    },
+    "REPLACE_WITH_PROD_PROJECT_ID": {
+      "classification": "production",
+      "branches": {
+        "REPLACE_WITH_PROD_BRANCH_ID": {
+          "environment": "production",
+          "endpoints": ["REPLACE_WITH_PROD_ENDPOINT_ID"],
+          "databases": { "app": "neondb" }
+        }
+      }
+    }
+  }
+}

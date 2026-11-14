@@ -1,0 +1,137 @@
+# TEMPLATE for stridelk-prod-ops/.github/workflows/migrate.yml (maintainers-only private repo).
+# Applies stridelk-store migrations to PRODUCTION. Manual only. Owner credentials exist only here.
+name: Production DB migrate
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_commit:
+        description: "Full 40-character stridelk-store commit SHA (must be on main)"
+        required: true
+        type: string
+      confirm:
+        description: "Type exactly: MIGRATE <first 7 characters of app_commit>"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-db
+  cancel-in-progress: false
+
+env:
+  APP_REPOSITORY: AsiriHarischandra/stridelk-store
+  PG_CLIENT_MAJOR: "REPLACE_WITH_PROD_PG_MAJOR"
+  # PostgreSQL apt key (ACCC4CF8). Re-check against postgresql.org before first use.
+  PGDG_KEY_FINGERPRINT: "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+  # Set to "raw" or "lf" only after test T7 (docs/db-runbook.md). The gate refuses to run until then.
+  MIGRATION_CHECKSUM_RULE: "REPLACE_AFTER_T7"
+  PRISMA_HIDE_UPDATE_MESSAGE: "true"
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check inputs
+        env:
+          APP_COMMIT: ${{ inputs.app_commit }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if ! [[ "$APP_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::app_commit must be a full 40-character SHA"; exit 1; fi
+          if [ "$CONFIRM" != "MIGRATE ${APP_COMMIT:0:7}" ]; then echo "::error::Confirmation text does not match"; exit 1; fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Only the schema, migrations and package.json are fetched. No app code runs here.
+      - name: Fetch stridelk-store migrations (read-only deploy key)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ env.APP_REPOSITORY }}
+          ref: ${{ inputs.app_commit }}
+          ssh-key: ${{ secrets.APP_REPO_DEPLOY_KEY }}
+          path: app
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /prisma/schema.prisma
+            /prisma/migrations/
+            /package.json
+
+      - name: Confirm the commit is on main
+        working-directory: app
+        env:
+          APP_COMMIT: ${{ inputs.app_commit }}
+        run: git merge-base --is-ancestor "$APP_COMMIT" origin/main
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install pinned ops tools
+        run: npm ci
+
+      - name: Install PostgreSQL client (this job)
+        run: bash scripts/install-pg-client.sh
+
+      - name: Verify production target (owner, direct)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_OWNER_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_OWNER_DIRECT_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_PROD_BOT_API_KEY }}
+        run: node scripts/verify-prod-target.mjs
+
+      - name: List pending migrations (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+        run: node scripts/migration-gate.mjs --pending-report
+
+      - name: Record restore point
+        run: |
+          ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Restore point before migration (UTC): $ts"
+          echo "### Restore point before migration (UTC): \`$ts\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Neon Free instant restore window: 6 hours / 1 GB of changes." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypted backup (read-only role)
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+          BACKUP_GPG_PUBLIC_KEY: ${{ secrets.BACKUP_GPG_PUBLIC_KEY }}
+          BACKUP_OUTPUT_DIR: backup-out
+        run: node scripts/backup.mjs
+
+      - name: Upload encrypted backup (1 day)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stridelk-prod-backup-${{ github.run_id }}
+          path: |
+            backup-out/*.dump.gpg
+            backup-out/*.dump.gpg.sha256
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+      # Prisma 6.19.3: migrate deploy/status connect through directUrl (DIRECT_URL).
+      # Both variables are the same DIRECT owner URL; no pooled owner URL exists anywhere.
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ secrets.PROD_OWNER_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_OWNER_DIRECT_URL }}
+          NEON_API_KEY: ${{ secrets.NEON_PROD_BOT_API_KEY }}
+        run: |
+          node scripts/verify-prod-target.mjs
+          npx --no-install prisma migrate deploy --schema app/prisma/schema.prisma
+          npx --no-install prisma migrate status --schema app/prisma/schema.prisma
+
+      - name: Confirm with the migration gate (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_READONLY_DIRECT_URL }}
+        run: node scripts/migration-gate.mjs
