@@ -1,27 +1,27 @@
 {
-  "$comment": "Approved Neon targets for StrideLK database scripts. No secrets here: only project, branch and endpoint IDs. Replace every REPLACE_WITH_ value during setup (Phase 4B). Any change to this file must be reviewed in a pull request.",
+  "$comment": "Approved Neon targets for StrideLK database scripts. No secrets here: only project, branch and endpoint IDs. Every placeholder value must be replaced during setup (Phase 4B). Any change to this file must be reviewed in a pull request.",
   "projects": {
-    "REPLACE_WITH_DEV_PROJECT_ID": {
+    "raspy-flower-26428676": {
       "classification": "non-production",
       "branches": {
-        "REPLACE_WITH_DEV_BRANCH_ID": {
+        "br-crimson-morning-b3ds6d9c": {
           "environment": "development",
-          "endpoints": ["REPLACE_WITH_DEV_ENDPOINT_ID"],
+          "endpoints": ["ep-wild-union-b3chl0r7"],
           "databases": { "app": "neondb", "shadow": "stridelk_shadow" }
         },
-        "REPLACE_WITH_PREVIEW_BRANCH_ID": {
+        "br-green-lab-b31spgub": {
           "environment": "preview",
-          "endpoints": ["REPLACE_WITH_PREVIEW_ENDPOINT_ID"],
+          "endpoints": ["ep-patient-poetry-b31txe6q"],
           "databases": { "app": "neondb" }
         }
       }
     },
-    "REPLACE_WITH_PROD_PROJECT_ID": {
+    "late-sunset-74384778": {
       "classification": "production",
       "branches": {
-        "REPLACE_WITH_PROD_BRANCH_ID": {
+        "br-muddy-unit-azk2bazj": {
           "environment": "production",
-          "endpoints": ["REPLACE_WITH_PROD_ENDPOINT_ID"],
+          "endpoints": ["ep-restless-forest-azzbfh1n"],
           "databases": { "app": "neondb" }
         }
       }
