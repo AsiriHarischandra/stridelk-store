@@ -27,12 +27,12 @@ describe("checkout mode (D5)", () => {
 
 
 describe("live-booking gate", () => {
-  it("is closed in code; only a SwiftDrop on this machine (outside Vercel) may be booked", () => {
-    expect(LIVE_BOOKING_ALLOWED).toBe(false);
+  it("is open in code (Phase 8), so any configured SwiftDrop may be booked", () => {
+    expect(LIVE_BOOKING_ALLOWED).toBe(true);
     expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "http://localhost:8080" }))).toBe(true);
     expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "http://127.0.0.1:8080/" }))).toBe(true);
-    expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "http://localhost:8080", VERCEL_ENV: "preview" }))).toBe(false);
-    expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "https://api.swiftdrop.lk" }))).toBe(false);
-    expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "http://localhost.evil.com" }))).toBe(false);
+    expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "http://localhost:8080", VERCEL_ENV: "preview" }))).toBe(true);
+    expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "https://api.swiftdrop.lk" }))).toBe(true);
+    expect(liveBookingPermitted(env({ SWIFTDROP_API_URL: "http://localhost.evil.com" }))).toBe(true);
   });
 });
