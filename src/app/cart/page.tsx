@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { getCart, summarizeCart, MAX_QTY_PER_LINE } from "@/lib/cart";
 import { formatLKR } from "@/lib/money";
+import { MAX_PAIRS } from "@/lib/swiftdrop/parcel";
 import { removeCartItem, updateCartItem } from "@/app/actions/cart";
 
 export const metadata = { title: "Your cart – StrideLK" };
@@ -80,13 +81,17 @@ export default async function CartPage() {
 
           {hasStockIssue ? (
             <p className="mt-5 rounded-md bg-red-50 p-3 text-center text-sm text-red-700">Fix the items marked in red to continue</p>
+          ) : itemCount > MAX_PAIRS ? (
+            <p className="mt-5 rounded-md bg-red-50 p-3 text-center text-sm text-red-700">
+              SwiftDrop carries at most {MAX_PAIRS} pairs per order (30 kg). Please remove {itemCount - MAX_PAIRS} pair{itemCount - MAX_PAIRS > 1 ? "s" : ""}.
+            </p>
           ) : (
             <Link href="/checkout" className="mt-5 block rounded-md bg-accent py-3 text-center font-semibold text-white hover:bg-accent-dark">
               Proceed to checkout
             </Link>
           )}
           <Link href="/products" className="mt-2 block text-center text-sm text-gray-500 underline">Continue shopping</Link>
-          <p className="mt-4 text-center text-xs text-gray-400">💵 Cash on delivery · 🚚 SwiftDrop delivery</p>
+          <p className="mt-4 text-center text-xs text-gray-400">🚚 Delivered by SwiftDrop</p>
         </aside>
       </div>
     </div>

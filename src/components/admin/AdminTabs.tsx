@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   ["/admin", "Orders"],
+  ["/admin/zones", "Delivery zones"],
   ["/admin/webhooks", "Webhook log"],
 ] as const;
 

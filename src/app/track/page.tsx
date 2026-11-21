@@ -13,7 +13,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
       <div className="rounded-lg bg-white p-8 shadow-sm">
         <h1 className="text-2xl font-bold">Track your order</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Enter your StrideLK order number (e.g. 10045) or SwiftDrop tracking number, plus the email you used at checkout.
+          Enter the SwiftDrop tracking number shown on your order page (it starts with SD).
         </p>
         <div className="mt-6"><TrackForm defaultRef={tn ?? ""} /></div>
       </div>

@@ -47,6 +47,11 @@ export const phoneLKIntl = phoneLK.transform((p) => (p.startsWith("0") ? `+94${p
 const optionalText = (max: number) =>
   z.string().trim().max(max).optional().transform((v) => (v ? v : undefined));
 
+/**
+ * Checkout form (plan 4.3, 9.5.3). The district comes from the selected SwiftDrop hub (one hub per district).
+ * displayedDeliveryFee is the exact amount string the page showed; it is only COMPARED with the locked quote,
+ * never used to price. deliveryType is always STANDARD (Express removed; any posted value is normalised).
+ */
 export const checkoutSchema = z.object({
   customerName: z.string().trim().min(2, { message: "Enter your full name" }).max(80),
   email,
@@ -56,5 +61,9 @@ export const checkoutSchema = z.object({
   city: z.string().trim().min(2, { message: "Enter your city or town" }).max(60),
   district: z.string().refine(isDistrict, { message: "Select your district" }),
   notes: optionalText(300),
-  deliveryType: z.enum(["STANDARD", "EXPRESS"]),
+  hubId: z.string().min(1, { message: "Select your district" }).max(60),
+  zoneId: z.string().min(1, { message: "Select your delivery zone" }).max(60),
+  quoteId: z.string().min(1, { message: "Please wait for the delivery fee" }).max(60),
+  displayedDeliveryFee: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/, { message: "Please confirm the delivery fee" }),
 });
+export type CheckoutInput = z.infer<typeof checkoutSchema>;

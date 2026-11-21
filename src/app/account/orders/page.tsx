@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { formatLKR } from "@/lib/money";
+import { formatLKR, formatLKRAmount } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import StatusBadge from "@/components/StatusBadge";
 
@@ -45,7 +45,7 @@ export default async function MyOrdersPage() {
                     {o.trackingNumber && <> · <span className="font-mono">{o.trackingNumber}</span></>}
                   </p>
                 </div>
-                <p className="font-semibold">{formatLKR(o.total)}</p>
+                <p className="font-semibold">{o.totalAmount ? formatLKRAmount(o.totalAmount) : formatLKR(o.total ?? 0)}</p>
                 <StatusBadge status={o.status} deliveryStatus={o.deliveryStatus} />
               </Link>
             );

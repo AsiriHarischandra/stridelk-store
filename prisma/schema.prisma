@@ -5,7 +5,7 @@ generator client {
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL") // Neon pooled
-  directUrl = env("DIRECT_URL")   // Neon direct (migrations)
+  directUrl = env("DIRECT_URL") // Neon direct (migrations)
 }
 
 enum Role {
@@ -15,19 +15,29 @@ enum Role {
 
 enum OrderStatus {
   DELIVERY_PENDING // saved, not yet accepted by SwiftDrop
-  CONFIRMED        // SwiftDrop returned a tracking number
+  CONFIRMED // SwiftDrop accepted the parcel
   DELIVERED
   FAILED
+  RETURNED // final: back at the warehouse
+  CANCELLED // final: cancelled in SwiftDrop
 }
 
+// SwiftDrop parcel statuses (delivery/api/ParcelStatus.java), plus ASSIGNED (legacy mock-era rows only)
+// and UNKNOWN (a status this build doesn't know yet; the raw value is kept in statusRaw).
 enum DeliveryStatus {
   CREATED
   ASSIGNED
   PICKED_UP
+  AT_HUB
   IN_TRANSIT
   OUT_FOR_DELIVERY
+  DELIVERY_ATTEMPT_FAILED
   DELIVERED
+  RETURNING
+  RETURNED
+  CANCELLED
   FAILED
+  UNKNOWN
 }
 
 enum DeliveryType {
@@ -66,7 +76,7 @@ model Product {
   name        String
   slug        String           @unique
   description String
-  price       Int              // whole LKR
+  price       Int // whole LKR
   imageUrl    String
   featured    Boolean          @default(false)
   isActive    Boolean          @default(true)
@@ -79,14 +89,15 @@ model Product {
 }
 
 model ProductVariant {
-  id         String      @id @default(cuid())
+  id         String         @id @default(cuid())
   productId  String
-  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sizeUk     String      // "7", "7.5"
-  sizeEu     String      // "41"
-  stock      Int         @default(0)
+  product    Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sizeUk     String // "7", "7.5"
+  sizeEu     String // "41"
+  stock      Int            @default(0)
   cartItems  CartItem[]
   orderItems OrderItem[]
+  restocks   StockRestock[]
 
   @@unique([productId, sizeUk])
 }
@@ -112,40 +123,69 @@ model CartItem {
 }
 
 model Order {
-  id             String          @id @default(cuid()) // used as Idempotency-Key
-  orderNumber    Int             @unique @default(autoincrement()) // externalOrderRef, starts 10001
-  userId         String?
-  user           User?           @relation(fields: [userId], references: [id])
+  id          String  @id @default(cuid())
+  orderNumber Int     @unique @default(autoincrement()) // starts 10001
+  userId      String?
+  user        User?   @relation(fields: [userId], references: [id])
 
-  // customer + address snapshot
-  email          String
-  customerName   String
-  phone          String
-  line1          String
-  line2          String?
-  city           String
-  district       String
-  notes          String?
+  // customer + address snapshot (never edited after checkout: destination changes are not supported)
+  email        String
+  customerName String
+  phone        String
+  line1        String
+  line2        String?
+  city         String
+  district     String
+  notes        String?
 
-  deliveryType   DeliveryType
-  parcelSize     ParcelSize
-  weightKg       Float
-  subtotal       Int
-  deliveryFee    Int
-  total          Int
+  deliveryType DeliveryType // always STANDARD for new orders (EXPRESS only on legacy rows)
+  parcelSize   ParcelSize
+  weightKg     Float
+  weightGrams  Int? // declared weight sent to SwiftDrop (pairs × 800)
+  subtotal     Int // whole LKR (product prices)
+  deliveryFee  Int? // legacy whole-rupee fee; new orders use deliveryFeeAmount
+  total        Int? // legacy whole-rupee total; new orders use totalAmount
 
-  status         OrderStatus     @default(DELIVERY_PENDING)
-  deliveryStatus DeliveryStatus?
-  trackingNumber String?         @unique
-  trackingUrl    String?
-  parcelId       String?
-  syncAttempts   Int             @default(0)
-  lastSyncError  String?
+  // Locked customer fee (immutable once set: database trigger order_fee_immutable)
+  deliveryFeeAmount Decimal?       @db.Decimal(12, 2) // customerDeliveryFee = the locked quote amount
+  totalAmount       Decimal?       @db.Decimal(12, 2) // subtotal + customerDeliveryFee
+  deliveryQuoteId   String?        @unique
+  deliveryQuote     DeliveryQuote? @relation(fields: [deliveryQuoteId], references: [id], onDelete: Restrict)
 
-  items          OrderItem[]
-  events         DeliveryEvent[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  // SwiftDrop's own fee for the parcel (write-once, set together; never shown to customers)
+  carrierFeeAmount           Decimal?  @db.Decimal(12, 2)
+  carrierFeeCurrency         String?
+  carrierFeeSource           String? // CREATE_201 | CREATE_200_REPLAY | REPLAY_AUTO | REPLAY_ADMIN
+  carrierFeeRecordedAt       DateTime?
+  carrierFeeRecordedByUserId String?
+
+  // SwiftDrop booking
+  merchantOrderReference  String?        @unique // prefix + orderNumber, written at checkout
+  swiftdropMode           String? // "mock" | "live"; NULL = legacy (treated as mock)
+  swiftdropHubId          String?
+  swiftdropHub            SwiftDropHub?  @relation(fields: [swiftdropHubId], references: [id], onDelete: Restrict)
+  swiftdropZoneId         String?
+  swiftdropZone           SwiftDropZone? @relation(fields: [swiftdropZoneId], references: [id], onDelete: Restrict)
+  swiftdropBookingPayload Json? // canonical request body; every send reuses it byte-for-byte
+
+  status            OrderStatus     @default(DELIVERY_PENDING)
+  deliveryStatus    DeliveryStatus?
+  deliveryStatusRaw String?
+  deliverySequence  Int             @default(0) // highest applied SwiftDrop sequence
+  deliveryAttempt   Int?
+  trackingNumber    String?         @unique
+  trackingUrl       String?
+  swiftdropParcelId String?         @unique @map("parcelId")
+  syncAttempts      Int             @default(0)
+  lastSyncError     String?
+  lastSyncErrorKind String?
+  lastSyncAt        DateTime? // when the latest booking attempt started
+
+  items     OrderItem[]
+  events    DeliveryEvent[]
+  restocks  StockRestock[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
 
   @@index([email])
 }
@@ -156,33 +196,144 @@ model OrderItem {
   order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   variantId   String
   variant     ProductVariant @relation(fields: [variantId], references: [id])
-  productName String         // snapshot
+  productName String // snapshot
   sizeUk      String
   unitPrice   Int
   quantity    Int
+  restock     StockRestock?
 }
 
 model DeliveryEvent {
-  id            String         @id @default(cuid())
-  orderId       String
-  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  status        DeliveryStatus
-  note          String?
-  failureReason String?
-  occurredAt    DateTime
-  createdAt     DateTime       @default(now())
+  id                String         @id @default(cuid())
+  orderId           String
+  order             Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status            DeliveryStatus
+  statusRaw         String?
+  sequence          Int?
+  eventId           String?        @unique
+  hubCode           String?
+  attempt           Int?
+  failureReasonCode String?
+  disposition       String? // APPLIED | STALE | AFTER_FINAL; NULL = legacy (shown)
+  note              String?
+  failureReason     String?
+  occurredAt        DateTime
+  createdAt         DateTime       @default(now())
 
+  @@unique([orderId, sequence])
   @@index([orderId])
 }
 
 model WebhookEvent {
-  id             String   @id @default(cuid())
-  eventId        String?  @unique // null when rejected before parsing
-  type           String?
-  deliveryId     String?
-  signatureValid Boolean
-  result         String   // PROCESSED | REJECTED | ORDER_NOT_FOUND | ERROR
-  error          String?
-  payload        Json?
-  receivedAt     DateTime @default(now())
+  id                     String   @id @default(cuid())
+  eventId                String?  @unique // claimed by the processing transaction; NULL when rejected
+  type                   String?
+  deliveryId             String?
+  signatureValid         Boolean
+  result                 String // PROCESSED | DUPLICATE | REJECTED | IGNORED | STALE | AFTER_FINAL | ANOMALY | FOREIGN_REFERENCE | SCHEMA_ERROR | ORDER_NOT_FOUND | BUSY | ERROR
+  error                  String?
+  payload                Json?
+  sequence               Int?
+  merchantOrderReference String?
+  headerEventId          String?
+  bodySha256             String?
+  bodyBytes              Int?
+  receivedAt             DateTime @default(now())
+
+  @@index([receivedAt])
+}
+
+// One hub per district (business rule). Created from src/lib/districts.ts by the zones admin page.
+model SwiftDropHub {
+  id           String          @id @default(cuid())
+  districtCode String          @unique // SwiftDrop district code, e.g. CMB
+  hubCode      String?         @unique
+  enabled      Boolean         @default(true)
+  zones        SwiftDropZone[]
+  orders       Order[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+// A SwiftDrop zone (id = SwiftDrop's zone UUID). Each zone belongs to exactly one hub.
+model SwiftDropZone {
+  id                String       @id
+  hubId             String
+  hub               SwiftDropHub @relation(fields: [hubId], references: [id], onDelete: Restrict)
+  source            String // mock | live
+  code              String
+  name              String
+  active            Boolean      @default(true)
+  enabled           Boolean      @default(false) // customer-selectable only after an admin enables it
+  enabledBy         String?
+  enabledAt         DateTime?
+  bookingEvidence   String       @default("NONE") // NONE | BOOKED | REJECTED_409
+  bookingEvidenceAt DateTime?
+  hubAssignedBy     String // "rule" or the admin's user id
+  lastSeenAt        DateTime     @default(now())
+  orders            Order[]
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@unique([source, code])
+  @@index([hubId, source, active, enabled])
+}
+
+// The delivery quote shown to the customer, locked server-side against the cart (D7, D8).
+// Amount, inputs and timestamps are immutable (trigger quote_immutable).
+model DeliveryQuote {
+  id                String     @id @default(cuid())
+  cartId            String // no FK: carts can be deleted
+  activeForCartId   String?    @unique // = cartId while ACTIVE, else NULL (one active quote per cart)
+  userId            String?
+  mode              String
+  pickupZoneId      String
+  dropoffZoneId     String
+  hubId             String
+  size              ParcelSize
+  weightGrams       Int
+  pairs             Int
+  inputsHash        String
+  amount            Decimal    @db.Decimal(12, 2)
+  currency          String
+  pricingRuleId     String?
+  breakdown         Json?
+  requestedAt       DateTime // database time when the quote request started
+  swiftdropQuotedAt DateTime // database time when SwiftDrop answered; the 30-minute age counts from here
+  status            String     @default("ACTIVE") // ACTIVE | SUPERSEDED | CONSUMED
+  supersededAt      DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime   @default(now())
+  order             Order?
+
+  @@index([cartId])
+}
+
+model ZoneSyncRun {
+  id          String   @id @default(cuid())
+  source      String
+  inserted    Int
+  updated     Int
+  deactivated Int
+  unassigned  Json
+  createdBy   String
+  startedAt   DateTime @default(now())
+}
+
+// Append-only (UPDATE and DELETE revoked from the app role in docs/sql/grants.sql)
+model StockRestock {
+  id              String         @id @default(cuid())
+  orderId         String
+  order           Order          @relation(fields: [orderId], references: [id])
+  orderItemId     String         @unique
+  orderItem       OrderItem      @relation(fields: [orderItemId], references: [id])
+  variantId       String
+  variant         ProductVariant @relation(fields: [variantId], references: [id])
+  quantity        Int
+  reason          String // RETURNED | CANCELLED
+  note            String?
+  createdByUserId String
+  createdAt       DateTime       @default(now())
+
+  @@index([orderId])
 }
