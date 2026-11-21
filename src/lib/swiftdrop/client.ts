@@ -5,12 +5,11 @@ import type { SwiftDropClient } from "./types";
 export type SwiftDropMode = "mock" | "live";
 
 /**
- * Code-level live-booking gate (plan 15). While false, StrideLK never POSTs a booking to the live
- * SwiftDrop API, whatever SWIFTDROP_MODE says (quotes and zone sync still work, for verification).
- * Flip to true only in its own reviewed PR, after webhook security, status processing and recovery
- * have passed their tests (plan Phase 8).
+ * Code-level live-booking gate (plan 15). Opened for go-live in Phase 8, after webhook security, status
+ * processing and recovery passed their tests. Emergency stops without a code change:
+ * SWIFTDROP_BOOKING_PAUSED=true (no new bookings) or CHECKOUT_MODE=closed (no new orders).
  */
-export const LIVE_BOOKING_ALLOWED = false;
+export const LIVE_BOOKING_ALLOWED = true;
 
 /**
  * Whether this process may POST a live booking. Besides the code-level gate, a SwiftDrop running on THIS
