@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { findCartId, getOrCreateCartId, MAX_QTY_PER_LINE } from "@/lib/cart";
+import { findCartId, getOrCreateCartId, lockCart, MAX_QTY_PER_LINE } from "@/lib/cart";
 
 export type CartActionState = { ok: boolean; message: string } | undefined;
 
@@ -24,24 +24,30 @@ export async function addToCart(_prev: CartActionState, formData: FormData): Pro
   if (!variant || !variant.product.isActive) return { ok: false, message: "This product is not available" };
 
   const cartId = await getOrCreateCartId();
-  const existing = await db.cartItem.findUnique({ where: { cartId_variantId: { cartId, variantId } } });
-  const newQty = (existing?.quantity ?? 0) + quantity;
+  // Every cart write takes the cart row lock (plan 4.3.1), so it can't interleave with a checkout
+  const outcome = await db.$transaction(async (tx) => {
+    await lockCart(tx, cartId);
+    const existing = await tx.cartItem.findUnique({ where: { cartId_variantId: { cartId, variantId } } });
+    const newQty = (existing?.quantity ?? 0) + quantity;
 
-  if (variant.stock === 0) return { ok: false, message: "Sorry, this size just sold out" };
-  if (newQty > variant.stock) {
-    return {
-      ok: false,
-      message: `Only ${variant.stock} left in UK ${variant.sizeUk}` +
-        (existing ? ` (you already have ${existing.quantity} in your cart)` : ""),
-    };
-  }
-  if (newQty > MAX_QTY_PER_LINE) return { ok: false, message: `Maximum ${MAX_QTY_PER_LINE} pairs per size` };
+    if (variant.stock === 0) return { ok: false, message: "Sorry, this size just sold out" };
+    if (newQty > variant.stock) {
+      return {
+        ok: false,
+        message: `Only ${variant.stock} left in UK ${variant.sizeUk}` +
+          (existing ? ` (you already have ${existing.quantity} in your cart)` : ""),
+      };
+    }
+    if (newQty > MAX_QTY_PER_LINE) return { ok: false, message: `Maximum ${MAX_QTY_PER_LINE} pairs per size` };
 
-  await db.cartItem.upsert({
-    where: { cartId_variantId: { cartId, variantId } },
-    update: { quantity: newQty },
-    create: { cartId, variantId, quantity },
+    await tx.cartItem.upsert({
+      where: { cartId_variantId: { cartId, variantId } },
+      update: { quantity: newQty },
+      create: { cartId, variantId, quantity },
+    });
+    return null;
   });
+  if (outcome) return outcome;
 
   revalidatePath("/", "layout"); // refresh the header cart count
   return { ok: true, message: `Added ${variant.product.name} (UK ${variant.sizeUk}) to your cart` };
@@ -54,16 +60,18 @@ export async function updateCartItem(formData: FormData) {
   if (!cartId || !itemId || !Number.isInteger(quantity)) return;
 
   // Scoping by cartId makes sure you can only change YOUR cart
-  const item = await db.cartItem.findFirst({ where: { id: itemId, cartId }, include: { variant: true } });
-  if (!item) return;
-
-  if (quantity <= 0) {
-    await db.cartItem.delete({ where: { id: item.id } });
-  } else {
-    const capped = Math.min(quantity, item.variant.stock, MAX_QTY_PER_LINE);
-    if (capped <= 0) await db.cartItem.delete({ where: { id: item.id } });
-    else await db.cartItem.update({ where: { id: item.id }, data: { quantity: capped } });
-  }
+  await db.$transaction(async (tx) => {
+    await lockCart(tx, cartId);
+    const item = await tx.cartItem.findFirst({ where: { id: itemId, cartId }, include: { variant: true } });
+    if (!item) return;
+    if (quantity <= 0) {
+      await tx.cartItem.delete({ where: { id: item.id } });
+    } else {
+      const capped = Math.min(quantity, item.variant.stock, MAX_QTY_PER_LINE);
+      if (capped <= 0) await tx.cartItem.delete({ where: { id: item.id } });
+      else await tx.cartItem.update({ where: { id: item.id }, data: { quantity: capped } });
+    }
+  });
   revalidatePath("/", "layout");
 }
 
@@ -71,6 +79,9 @@ export async function removeCartItem(formData: FormData) {
   const itemId = String(formData.get("itemId") ?? "");
   const cartId = await findCartId();
   if (!cartId || !itemId) return;
-  await db.cartItem.deleteMany({ where: { id: itemId, cartId } });
+  await db.$transaction(async (tx) => {
+    await lockCart(tx, cartId);
+    await tx.cartItem.deleteMany({ where: { id: itemId, cartId } });
+  });
   revalidatePath("/", "layout");
 }

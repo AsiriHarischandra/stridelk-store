@@ -7,6 +7,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
     "db:bootstrap": "tsx scripts/db/bootstrap.ts",
     "db:migration:create": "tsx scripts/db/migration-create.ts",
     "db:migrate:apply:dev": "tsx scripts/db/migrate-apply-dev.ts",
@@ -38,6 +39,7 @@
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

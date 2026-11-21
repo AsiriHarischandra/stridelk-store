@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { Prisma } from "@prisma/client";
-import { db } from "./db";
+import { db } from "@/lib/db";
 import { getSession } from "./session";
 import { secureCookies } from "./cookie-options";
 
@@ -78,48 +78,74 @@ export function summarizeCart(cart: CartWithItems | null) {
   return { items, subtotal, itemCount, hasStockIssue };
 }
 
-/** Called right after login/register: moves the guest cart into the user's cart. */
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Serialises every write to one cart (plan 4.3.1): add, update, remove, merge and checkout all take this
+ * row lock inside their transaction, so nothing can change a cart between checkout's re-read and its commit.
+ */
+export async function lockCart(tx: Tx, cartId: string) {
+  await tx.$queryRaw`SELECT id FROM "Cart" WHERE id = ${cartId} FOR UPDATE`;
+}
+
+/** Retires the active delivery quote(s) of these carts (inside the caller's locked transaction). */
+export async function supersedeCartQuotes(tx: Tx, cartIds: string[]) {
+  if (cartIds.length === 0) return;
+  await tx.deliveryQuote.updateMany({
+    where: { activeForCartId: { in: cartIds }, status: "ACTIVE" },
+    data: { status: "SUPERSEDED", supersededAt: new Date(), activeForCartId: null },
+  });
+}
+
+/**
+ * Called right after login/register: moves the guest cart into the user's cart. Both carts are locked in
+ * ascending ID order (deadlock-free), and every active delivery quote of both is retired, so a guest-era
+ * quote can never be used after the merge; checkout then obtains a fresh quote (plan 9.5.2).
+ */
 export async function mergeGuestCart(userId: string) {
   const store = await cookies();
   const guestId = store.get(CART_COOKIE)?.value;
   if (!guestId) return;
   store.delete(CART_COOKIE);
+  await mergeCarts(guestId, userId);
+}
 
-  const guest = await db.cart.findFirst({
-    where: { id: guestId, userId: null },
-    include: { items: { include: { variant: true } } },
-  });
-  if (!guest) return;
-  if (guest.items.length === 0) {
-    await db.cart.delete({ where: { id: guest.id } });
-    return;
-  }
+/** The merge itself (no cookies), exported for tests. */
+export async function mergeCarts(guestId: string, userId: string) {
+  await db.$transaction(async (tx) => {
+    const guestRow = await tx.cart.findFirst({ where: { id: guestId, userId: null }, select: { id: true } });
+    if (!guestRow) return;
+    const userRow = await tx.cart.findUnique({ where: { userId }, select: { id: true } });
+    const ids = [guestRow.id, ...(userRow ? [userRow.id] : [])].sort();
+    for (const id of ids) await lockCart(tx, id);
+    await supersedeCartQuotes(tx, ids);
 
-  const userCart = await db.cart.findUnique({ where: { userId } });
-
-  // User had no cart yet: just hand the guest cart over
-  if (!userCart) {
-    await db.cart.update({ where: { id: guest.id }, data: { userId } });
-    return;
-  }
-
-  // Both exist: add quantities together (capped at stock and 10), then delete the guest cart
-  const existing = await db.cartItem.findMany({ where: { cartId: userCart.id } });
-  const current = new Map(existing.map((i) => [i.variantId, i.quantity]));
-
-  const upserts = guest.items
-    .map((item) => ({
-      item,
-      qty: Math.min((current.get(item.variantId) ?? 0) + item.quantity, item.variant.stock, MAX_QTY_PER_LINE),
-    }))
-    .filter(({ qty }) => qty > 0)
-    .map(({ item, qty }) =>
-      db.cartItem.upsert({
-        where: { cartId_variantId: { cartId: userCart.id, variantId: item.variantId } },
+    const guest = await tx.cart.findFirst({
+      where: { id: guestId, userId: null },
+      include: { items: { include: { variant: true } } },
+    });
+    if (!guest) return;
+    if (guest.items.length === 0) {
+      await tx.cart.delete({ where: { id: guest.id } });
+      return;
+    }
+    // User had no cart yet: hand the guest cart over (same ID; its quotes were retired above)
+    if (!userRow) {
+      await tx.cart.update({ where: { id: guest.id }, data: { userId } });
+      return;
+    }
+    // Both exist: add quantities together (capped at stock and 10), then delete the guest cart
+    const existing = await tx.cartItem.findMany({ where: { cartId: userRow.id } });
+    const current = new Map(existing.map((i) => [i.variantId, i.quantity]));
+    for (const item of guest.items) {
+      const qty = Math.min((current.get(item.variantId) ?? 0) + item.quantity, item.variant.stock, MAX_QTY_PER_LINE);
+      if (qty <= 0) continue;
+      await tx.cartItem.upsert({
+        where: { cartId_variantId: { cartId: userRow.id, variantId: item.variantId } },
         update: { quantity: qty },
-        create: { cartId: userCart.id, variantId: item.variantId, quantity: qty },
-      }),
-    );
-
-  await db.$transaction([...upserts, db.cart.delete({ where: { id: guest.id } })]);
+        create: { cartId: userRow.id, variantId: item.variantId, quantity: qty },
+      });
+    }
+    await tx.cart.delete({ where: { id: guest.id } });
+  });
 }

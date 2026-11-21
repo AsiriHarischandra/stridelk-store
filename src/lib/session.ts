@@ -29,10 +29,19 @@ export async function requireUser(next = "/") {
   return session;
 }
 
-/** Second check for admin pages, on top of the middleware. */
-export async function requireAdmin() {
+/**
+ * Second check for admin pages and actions, on top of the middleware. With { fresh: true } (every
+ * state-changing admin action) the role is re-read from the database, so a demoted admin is refused at once
+ * instead of keeping the role in their 7-day token.
+ */
+export async function requireAdmin(opts: { fresh?: boolean } = {}) {
   const session = await getSession();
   if (!session) redirect("/login?next=/admin");
   if (session.role !== "ADMIN") redirect("/");
+  if (opts.fresh) {
+    const { db } = await import("@/lib/db");
+    const user = await db.user.findUnique({ where: { id: session.userId }, select: { role: true } });
+    if (user?.role !== "ADMIN") redirect("/");
+  }
   return session;
 }

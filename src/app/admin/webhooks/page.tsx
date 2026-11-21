@@ -7,16 +7,31 @@ type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 const PAGE_SIZE = 25;
-const RESULTS = ["PROCESSED", "REJECTED", "IGNORED", "ORDER_NOT_FOUND", "ERROR"] as const;
+const RESULTS = [
+  "PROCESSED", "UNKNOWN_STATUS", "STALE", "AFTER_FINAL", "ANOMALY", "IGNORED", "FOREIGN_REFERENCE",
+  "REJECTED", "SCHEMA_ERROR", "ORDER_NOT_FOUND", "BUSY", "CONFIG_ERROR", "ERROR",
+] as const;
 const RESULT_STYLE: Record<string, string> = {
   PROCESSED: "bg-green-100 text-green-800",
+  UNKNOWN_STATUS: "bg-blue-100 text-blue-800",
+  STALE: "bg-gray-200 text-gray-700",
+  AFTER_FINAL: "bg-gray-200 text-gray-700",
+  ANOMALY: "bg-red-200 text-red-800",
   REJECTED: "bg-red-100 text-red-700",
   IGNORED: "bg-gray-200 text-gray-700",
+  FOREIGN_REFERENCE: "bg-gray-200 text-gray-700",
+  SCHEMA_ERROR: "bg-red-200 text-red-800",
   ORDER_NOT_FOUND: "bg-amber-100 text-amber-800",
+  BUSY: "bg-amber-100 text-amber-800",
+  CONFIG_ERROR: "bg-red-200 text-red-800",
   ERROR: "bg-red-200 text-red-800",
 };
 
-type PayloadShape = { eventId?: string; data?: { externalOrderRef?: string; status?: string; trackingNumber?: string } } | null;
+// Reads both payload shapes: SwiftDrop's (merchantOrderReference, newStatus) and the legacy mock one
+type PayloadShape = {
+  eventId?: string;
+  data?: { merchantOrderReference?: string; externalOrderRef?: string; newStatus?: string; status?: string; sequence?: number; trackingNumber?: string };
+} | null;
 
 export default async function WebhookLogPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -36,7 +51,8 @@ export default async function WebhookLogPage({ searchParams }: { searchParams: S
     <div>
       <p className="mt-4 text-sm text-gray-600">
         Every request to <code className="rounded bg-gray-100 px-1">POST /api/webhooks/swiftdrop</code>, newest first.
-        Rejected requests failed the signature or timestamp check and changed nothing.
+        Rejected requests failed the signature or timestamp check and changed nothing; their body is never stored
+        (only its size and SHA-256).
       </p>
 
       {/* Filter chips */}
@@ -73,7 +89,9 @@ export default async function WebhookLogPage({ searchParams }: { searchParams: S
             )}
             {rows.map((w) => {
               const p = w.payload as PayloadShape;
-              const ref = p?.data?.externalOrderRef;
+              const ref = w.merchantOrderReference ?? p?.data?.merchantOrderReference ?? p?.data?.externalOrderRef ?? null;
+              const orderNum = ref?.match(/(\d+)$/)?.[1];
+              const shownStatus = p?.data?.newStatus ?? p?.data?.status;
               return (
                 <tr key={w.id} className="align-top hover:bg-gray-50">
                   <td className="whitespace-nowrap px-4 py-3 text-xs">{formatDateTime(w.receivedAt)}</td>
@@ -92,19 +110,28 @@ export default async function WebhookLogPage({ searchParams }: { searchParams: S
                     </p>
                   </td>
                   <td className="px-4 py-3">
-                    {ref && /^\d+$/.test(ref)
-                      ? <Link href={`/orders/${ref}`} className="font-semibold text-accent hover:underline">#{ref}</Link>
+                    {orderNum
+                      ? <Link href={`/orders/${orderNum}`} className="font-semibold text-accent hover:underline">{ref}</Link>
                       : <span className="text-gray-400">{ref ?? "—"}</span>}
                   </td>
-                  <td className="px-4 py-3 text-xs">{p?.data?.status?.replaceAll("_", " ") ?? "—"}</td>
+                  <td className="px-4 py-3 text-xs">
+                    {shownStatus?.replaceAll("_", " ") ?? "—"}
+                    {(w.sequence ?? p?.data?.sequence) != null && <p className="text-gray-400">seq {w.sequence ?? p?.data?.sequence}</p>}
+                  </td>
                   <td className="max-w-[220px] px-4 py-3 text-xs text-red-600">{w.error ?? ""}</td>
                   <td className="px-4 py-3">
+                    {w.payload === null ? (
+                      <span className="text-xs text-gray-400" title={w.bodySha256 ?? ""}>
+                        {w.bodyBytes != null ? `${w.bodyBytes} B, not stored` : "—"}
+                      </span>
+                    ) : (
                     <details>
                       <summary className="cursor-pointer text-xs text-gray-500">view</summary>
                       <pre className="mt-2 max-h-64 max-w-md overflow-auto rounded bg-gray-900 p-3 text-xs text-green-200">
                         {JSON.stringify(w.payload, null, 2)}
                       </pre>
                     </details>
+                    )}
                   </td>
                 </tr>
               );

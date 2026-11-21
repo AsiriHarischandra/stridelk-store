@@ -5,20 +5,22 @@ import { isFinal, POLL_MS, type OrderStatusDTO } from "@/lib/tracking";
 import DeliveryTimeline from "./DeliveryTimeline";
 import StatusBadge from "./StatusBadge";
 
-export default function LiveOrderStatus({ initial }: { initial: OrderStatusDTO }) {
+/** statusUrl: where to poll (the private order API by default; the public tracking page passes its own). */
+export default function LiveOrderStatus({ initial, statusUrl }: { initial: OrderStatusDTO; statusUrl?: string }) {
+  const pollUrl = statusUrl ?? `/api/orders/${initial.orderNumber}/status`;
   const [data, setData] = useState(initial);
   const [lastChecked, setLastChecked] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const final = isFinal(data);
 
   useEffect(() => {
-    if (final) return; // DELIVERED / FAILED → stop polling
+    if (final) return; // DELIVERED / RETURNED / CANCELLED / FAILED → stop polling
     let stopped = false;
 
     const tick = async () => {
       if (document.visibilityState !== "visible") return; // don't poll from hidden tabs
       try {
-        const res = await fetch(`/api/orders/${initial.orderNumber}/status`, { cache: "no-store" });
+        const res = await fetch(pollUrl, { cache: "no-store" });
         if (!res.ok) throw new Error(String(res.status));
         const next = (await res.json()) as OrderStatusDTO;
         if (!stopped) {
@@ -38,16 +40,23 @@ export default function LiveOrderStatus({ initial }: { initial: OrderStatusDTO }
       clearInterval(id);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [final, initial.orderNumber]);
+  }, [final, pollUrl]);
 
   const n = data.orderNumber;
+  const d = data.deliveryStatus;
   const banner =
     data.status === "DELIVERY_PENDING"
       ? { cls: "border-amber-200 bg-amber-50 text-amber-800", text: <>⏳ <b>Order #{n} placed.</b> We&apos;re booking your delivery with SwiftDrop. Your tracking number will appear here shortly.</> }
-      : data.deliveryStatus === "DELIVERED"
+      : d === "DELIVERED"
       ? { cls: "border-green-200 bg-green-50 text-green-800", text: <>🎉 <b>Order #{n} delivered.</b> Thank you for shopping with StrideLK!</> }
-      : data.deliveryStatus === "FAILED"
-      ? { cls: "border-red-200 bg-red-50 text-red-800", text: <>⚠️ <b>Delivery of order #{n} failed.</b> We&apos;ll contact you to arrange another attempt.</> }
+      : d === "DELIVERY_ATTEMPT_FAILED"
+      ? { cls: "border-amber-200 bg-amber-50 text-amber-800", text: <>⚠️ <b>A delivery attempt for order #{n} failed.</b> SwiftDrop will try again or contact you.</> }
+      : d === "RETURNING" || d === "RETURNED"
+      ? { cls: "border-gray-200 bg-gray-50 text-gray-800", text: <>↩️ <b>Order #{n} {d === "RETURNED" ? "was returned" : "is being returned"} to our warehouse.</b> We&apos;ll contact you.</> }
+      : d === "CANCELLED"
+      ? { cls: "border-gray-200 bg-gray-50 text-gray-800", text: <>✕ <b>The delivery of order #{n} was cancelled.</b> We&apos;ll contact you.</> }
+      : d === "FAILED"
+      ? { cls: "border-red-200 bg-red-50 text-red-800", text: <>⚠️ <b>Order #{n} could not be delivered.</b> We&apos;ll contact you about it.</> }
       : { cls: "border-green-200 bg-green-50 text-green-800", text: <>✅ <b>Order #{n} confirmed.</b> Delivery booked with SwiftDrop.</> };
 
   return (
@@ -76,6 +85,15 @@ export default function LiveOrderStatus({ initial }: { initial: OrderStatusDTO }
           </>
         )}
       </p>
+
+      {data.trackingNumber && !statusUrl && (
+        <p className="mt-4 text-sm text-gray-600">
+          Track this delivery anytime with just the tracking number:{" "}
+          <a href={`/track/${encodeURIComponent(data.trackingNumber)}`} className="font-semibold text-accent hover:underline">
+            /track/{data.trackingNumber}
+          </a>
+        </p>
+      )}
 
       {data.trackingUrl && (
         <a href={data.trackingUrl} target="_blank" rel="noreferrer"
